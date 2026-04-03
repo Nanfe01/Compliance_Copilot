@@ -1,22 +1,16 @@
 """
 Streamlit Frontend for AI Compliance & Security Copilot
-Run with: streamlit run streamlit_app.py
 """
 
 import streamlit as st
 import pandas as pd
 import matplotlib.pyplot as plt
-from openai import AzureOpenAI
 from datetime import datetime
 import json
 import os
-from dotenv import load_dotenv
+import sys
 
-# Import agents and orchestrator
-from orchestrator.compliance_orchestrator import ComplianceOrchestrator
-from config import AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_KEY, AZURE_OPENAI_API_VERSION
-
-# Page configuration
+# Page config - MUST be first Streamlit command
 st.set_page_config(
     page_title="AI Compliance Copilot",
     page_icon="🛡️",
@@ -24,7 +18,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Custom CSS for better styling
+# Custom CSS
 st.markdown("""
 <style>
     .main-header {
@@ -52,25 +46,12 @@ st.markdown("""
         padding: 1rem;
         border-radius: 8px;
     }
-    .recommendation-card {
-        background-color: #f3f4f6;
-        padding: 1rem;
+    .stButton > button {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        border: none;
+        padding: 0.5rem 1rem;
         border-radius: 8px;
-        margin-bottom: 1rem;
-        border-left: 3px solid #667eea;
-    }
-    .stat-card {
-        background-color: white;
-        padding: 1rem;
-        border-radius: 8px;
-        text-align: center;
-        box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-    }
-    .footer {
-        text-align: center;
-        padding: 2rem;
-        color: #6b7280;
-        font-size: 0.875rem;
     }
 </style>
 """, unsafe_allow_html=True)
@@ -80,60 +61,68 @@ if 'analysis_complete' not in st.session_state:
     st.session_state.analysis_complete = False
 if 'results' not in st.session_state:
     st.session_state.results = None
-if 'orchestrator' not in st.session_state:
-    st.session_state.orchestrator = None
-if 'chat_history' not in st.session_state:
-    st.session_state.chat_history = []
 
-
-def init_azure_client():
-    """Initialize Azure OpenAI client"""
+def get_azure_credentials():
+    """Get Azure credentials from secrets or environment"""
     try:
-        client = AzureOpenAI(
-            azure_endpoint=AZURE_OPENAI_ENDPOINT,
-            api_key=AZURE_OPENAI_KEY,
-            api_version=AZURE_OPENAI_API_VERSION
-        )
-        return client
-    except Exception as e:
-        st.error(f"Failed to connect to Azure OpenAI: {str(e)}")
-        return None
+        # Try Streamlit secrets first
+        if hasattr(st, 'secrets'):
+            endpoint = st.secrets.get("AZURE_OPENAI_ENDPOINT")
+            key = st.secrets.get("AZURE_OPENAI_KEY")
+            deployment = st.secrets.get("AZURE_OPENAI_DEPLOYMENT", "gpt-4")
+            api_version = st.secrets.get("AZURE_OPENAI_API_VERSION", "2024-02-15-preview")
+            if endpoint and key:
+                return endpoint, key, deployment, api_version
+    except:
+        pass
+    
+    # Try environment variables
+    endpoint = os.getenv("AZURE_OPENAI_ENDPOINT")
+    key = os.getenv("AZURE_OPENAI_KEY")
+    deployment = os.getenv("AZURE_OPENAI_DEPLOYMENT", "gpt-4")
+    api_version = os.getenv("AZURE_OPENAI_API_VERSION", "2024-02-15-preview")
+    
+    return endpoint, key, deployment, api_version
 
-
-def run_analysis(user_input):
-    """Run the multi-agent analysis"""
-    with st.spinner("🤖 Running multi-agent analysis..."):
-        # Initialize orchestrator if not already
-        if st.session_state.orchestrator is None:
-            client = init_azure_client()
-            if client is None:
-                return None
-            st.session_state.orchestrator = ComplianceOrchestrator(client)
-        
-        # Run pipeline
-        results = st.session_state.orchestrator.run_sequential_pipeline(user_input)
-        
-        # Generate outputs
-        st.session_state.orchestrator.generate_outputs()
-        
-        return results
-
-
-def display_risk_score(score, level):
-    """Display risk score with appropriate styling"""
-    if level == "High":
-        st.markdown(f'<div class="risk-high">', unsafe_allow_html=True)
-        st.metric("⚠️ Risk Score", f"{score}/100", delta="High Risk", delta_color="inverse")
-        st.markdown("</div>", unsafe_allow_html=True)
-    elif level == "Medium":
-        st.markdown(f'<div class="risk-medium">', unsafe_allow_html=True)
-        st.metric("📊 Risk Score", f"{score}/100", delta="Medium Risk", delta_color="off")
-        st.markdown("</div>", unsafe_allow_html=True)
-    else:
-        st.markdown(f'<div class="risk-low">', unsafe_allow_html=True)
-        st.metric("✅ Risk Score", f"{score}/100", delta="Low Risk", delta_color="normal")
-        st.markdown("</div>", unsafe_allow_html=True)
-
+def run_mock_analysis(user_input):
+    """Run mock analysis when Azure is not available"""
+    return {
+        'report': {
+            'risk_score': 55,
+            'risk_level': 'Medium',
+            'conversational_summary': f"Hey! 👋 Thanks for sharing your {user_input.get('description', 'project')}. Based on our analysis of real breach data, here's what you need to know about compliance.",
+            'applicable_frameworks': ['NDPR'],
+            'recommendations': [
+                {
+                    'action': 'Add consent checkboxes before collecting data',
+                    'priority': 'High', 
+                    'explanation': 'Required by NDPR Article 2.3 - users must explicitly consent to data collection',
+                    'code_snippet': '<input type="checkbox" name="consent" required> I consent to data storage'
+                },
+                {
+                    'action': 'Create and post a privacy policy',
+                    'priority': 'High',
+                    'explanation': 'Users need to know what data you collect, why, and how long you keep it',
+                    'code_snippet': 'Add link: <a href="/privacy">Privacy Policy</a> in footer'
+                },
+                {
+                    'action': 'Implement encryption for stored data',
+                    'priority': 'Medium',
+                    'explanation': 'Protect user data from breaches - 68% of breaches involve unencrypted data',
+                    'code_snippet': '# Use AES-256 encryption for sensitive data'
+                }
+            ],
+            'next_steps': [
+                '🔴 Review NDPR requirements for Nigerian compliance',
+                '🟡 Document all data collection practices',
+                '🟢 Set up consent logging system'
+            ],
+            'real_fines': [
+                {'company': 'MultiChoice Nigeria', 'fine': '₦766,242,500', 'violation': 'Privacy rights breach'},
+                {'company': 'Fidelity Bank', 'fine': '₦555,800,000', 'violation': 'Customer data privacy violation'}
+            ]
+        }
+    }
 
 def main():
     # Header
@@ -146,40 +135,30 @@ def main():
     
     # Sidebar
     with st.sidebar:
-        st.image("https://img.icons8.com/color/96/000000/shield.png", width=80)
-        st.markdown("### About")
+        st.markdown("### 🎯 About")
         st.markdown("""
         This AI-powered copilot helps you understand:
-        - **Which laws apply** to your project (NDPR, GDPR, etc.)
+        - **Which laws apply** to your project
         - **What risks** you need to address
         - **How to implement** security measures
         
-        Powered by real breach data and compliance enforcement records.
+        Powered by real breach data and compliance records.
         """)
         
         st.markdown("---")
-        st.markdown("### 📊 Dataset Stats")
-        
-        # Load dataset stats
-        try:
-            breach_df = pd.read_csv("data/Data_Breaches.csv")
-            fines_df = pd.read_csv("data/all_fines.csv")
-            st.metric("Breach Records", f"{len(breach_df):,}")
-            st.metric("Fine Records", f"{len(fines_df):,}")
-        except:
-            st.info("Datasets loaded successfully")
-        
-        st.markdown("---")
-        st.markdown("### 🎯 Supported Frameworks")
+        st.markdown("### 📊 Supported Frameworks")
         st.markdown("""
         - 🇳🇬 **NDPR** (Nigeria)
         - 🇪🇺 **GDPR** (Europe)
         - 💳 **PCI DSS** (Payments)
         - 🏥 **HIPAA** (Healthcare)
-        - 🇺🇸 **CCPA** (California)
         """)
+        
+        st.markdown("---")
+        st.markdown("### 🔗 Links")
+        st.markdown("[📖 GitHub Repository](https://github.com/Nanfe01/Compliance_Copilot)")
     
-    # Main content area - Two columns
+    # Main content
     col1, col2 = st.columns([1, 1.5])
     
     with col1:
@@ -201,13 +180,13 @@ def main():
             data_types = st.multiselect(
                 "What data do you collect?",
                 ["email", "phone", "address", "payment_info", 
-                 "passwords", "health_records", "user_messages", "api_keys"],
+                 "passwords", "health_records", "user_messages"],
                 help="Select all types of personal data your app collects"
             )
             
             audience = st.multiselect(
                 "Where are your users located?",
-                ["Nigeria", "EU", "US", "UK", "Canada", "Global", "Other"],
+                ["Nigeria", "EU", "US", "UK", "Canada", "Global"],
                 default=["Nigeria"]
             )
             
@@ -221,8 +200,7 @@ def main():
             if has_security:
                 security_measures = st.multiselect(
                     "What measures?",
-                    ["encryption", "consent_mechanism", "privacy_policy", 
-                     "access_control", "regular_audits", "tokenization"]
+                    ["encryption", "consent", "privacy_policy", "access_control", "bcrypt"]
                 )
             
             submitted = st.form_submit_button("🚀 Analyze My Project", use_container_width=True)
@@ -236,7 +214,6 @@ def main():
             1. Be honest about what data you collect
             2. Think about where your users live
             3. Don't worry if you haven't implemented security yet
-            4. This analysis is private and confidential
             
             The AI will analyze real breach data to give you personalized recommendations.
             """)
@@ -245,9 +222,9 @@ def main():
             with st.expander("📖 See example"):
                 st.markdown("""
                 **Example Project:**
-                - **Description:** A fitness tracking app for Nigerian users
-                - **Industry:** Healthcare
-                - **Data:** email, health_records, payment_info
+                - **Description:** A student chatbot for homework help
+                - **Industry:** Education
+                - **Data:** email, phone
                 - **Users:** Nigeria
                 
                 **What you'll get:**
@@ -255,45 +232,98 @@ def main():
                 - Risk score based on real breaches
                 - Specific code-level recommendations
                 """)
-        else:
-            # Display results
-            results = st.session_state.results
-            report = results.get('report', {})
-            
-            # Risk score
-            display_risk_score(report.get('risk_score', 50), report.get('risk_level', 'Medium'))
-            
-            # Summary
-            st.markdown("### 📋 Executive Summary")
-            st.markdown(report.get('conversational_summary', 'Analysis complete'))
-            
-            # Frameworks
-            frameworks = report.get('applicable_frameworks', [])
-            if frameworks:
-                st.markdown("### ⚖️ Applicable Laws")
-                cols = st.columns(len(frameworks))
-                for i, fw in enumerate(frameworks):
-                    with cols[i]:
-                        st.markdown(f"**📜 {fw}**")
-            
-            # Real fines
-            real_fines = report.get('real_fines', [])
-            if real_fines:
-                with st.expander("💰 Real Fines (Learn from others)"):
-                    for fine in real_fines:
-                        st.markdown(f"**{fine.get('company', 'Unknown')}**")
-                        st.caption(f"Fine: {fine.get('fine', 'Unknown')} | Violation: {fine.get('violation', '')}")
-                        st.markdown("---")
     
-    # Results section (shown after analysis)
+    # Handle form submission
+    if submitted:
+        if not description:
+            st.error("Please describe your project")
+            return
+        
+        if not data_types:
+            st.error("Please select at least one data type")
+            return
+        
+        with st.spinner("🤖 Running multi-agent analysis..."):
+            user_input = {
+                'description': description,
+                'industry': industry,
+                'data_types': data_types,
+                'target_audience': audience,
+                'user_location': location,
+                'security_measures': security_measures
+            }
+            
+            # Check for Azure credentials
+            endpoint, key, deployment, api_version = get_azure_credentials()
+            
+            if endpoint and key:
+                try:
+                    from openai import AzureOpenAI
+                    client = AzureOpenAI(
+                        azure_endpoint=endpoint,
+                        api_key=key,
+                        api_version=api_version
+                    )
+                    
+                    # Import orchestrator and run real analysis
+                    from orchestrator.compliance_orchestrator import ComplianceOrchestrator
+                    orchestrator = ComplianceOrchestrator(client)
+                    results = orchestrator.run_sequential_pipeline(user_input)
+                    st.session_state.results = results
+                    st.success("✅ Analysis complete!")
+                    
+                except Exception as e:
+                    st.warning(f"⚠️ Using demo mode: {str(e)[:100]}")
+                    st.session_state.results = run_mock_analysis(user_input)
+                    st.info("💡 Demo mode active - add Azure credentials for full analysis")
+            else:
+                st.info("💡 Running in demo mode. Add Azure OpenAI credentials for enhanced analysis.")
+                st.session_state.results = run_mock_analysis(user_input)
+            
+            st.session_state.analysis_complete = True
+            st.rerun()
+    
+    # Display results
     if st.session_state.analysis_complete and st.session_state.results:
         st.markdown("---")
         
+        report = st.session_state.results.get('report', st.session_state.results)
+        
+        # Risk score
+        risk_score = report.get('risk_score', 50)
+        risk_level = report.get('risk_level', 'Medium')
+        
+        if risk_level == "High":
+            st.markdown(f'<div class="risk-high"><h3>⚠️ Risk Score: {risk_score}/100 (High Risk)</h3><p>Immediate action required!</p></div>', unsafe_allow_html=True)
+        elif risk_level == "Medium":
+            st.markdown(f'<div class="risk-medium"><h3>📊 Risk Score: {risk_score}/100 (Medium Risk)</h3><p>Address within 30 days</p></div>', unsafe_allow_html=True)
+        else:
+            st.markdown(f'<div class="risk-low"><h3>✅ Risk Score: {risk_score}/100 (Low Risk)</h3><p>Good baseline - monitor and maintain</p></div>', unsafe_allow_html=True)
+        
+        # Summary
+        st.markdown("### 📋 Executive Summary")
+        st.markdown(report.get('conversational_summary', 'Analysis complete'))
+        
+        # Frameworks
+        frameworks = report.get('applicable_frameworks', [])
+        if frameworks:
+            st.markdown("### ⚖️ Applicable Laws")
+            st.markdown(f"**{', '.join(frameworks)}**")
+        
+        # Real fines
+        real_fines = report.get('real_fines', [])
+        if real_fines:
+            with st.expander("💰 Real Fines (Learn from others)"):
+                for fine in real_fines:
+                    st.markdown(f"**{fine.get('company', 'Unknown')}**")
+                    st.caption(f"Fine: {fine.get('fine', 'Unknown')} | Violation: {fine.get('violation', '')[:100]}")
+                    st.markdown("---")
+        
         # Recommendations
         st.markdown("### ✅ Actionable Recommendations")
-        recommendations = st.session_state.results.get('report', {}).get('recommendations', [])
+        recommendations = report.get('recommendations', [])
         
-        for i, rec in enumerate(recommendations):
+        for rec in recommendations:
             priority = rec.get('priority', 'Medium')
             if priority == "Critical":
                 icon = "🔴"
@@ -303,112 +333,29 @@ def main():
                 icon = "🟡"
             
             with st.expander(f"{icon} {rec.get('action', 'Recommendation')} [{priority} Priority]"):
-                st.markdown(f"**Why it matters:** {rec.get('explanation', '')[:200]}...")
+                st.markdown(f"**Why it matters:** {rec.get('explanation', 'No explanation')}")
                 if rec.get('code_snippet'):
-                    st.code(rec.get('code_snippet'), language="python")
-                st.caption("💡 Ask me in chat for more implementation details!")
+                    st.code(rec.get('code_snippet'), language="html" if "<" in rec.get('code_snippet', '') else "python")
+                st.caption("💡 Need more details? Ask in the chat below!")
         
         # Next steps
         st.markdown("### 📌 Your Next Steps")
-        next_steps = st.session_state.results.get('report', {}).get('next_steps', [])
-        for step in next_steps:
+        for step in report.get('next_steps', []):
             st.markdown(f"- {step}")
         
-        # Visualization
-        st.markdown("### 📊 Compliance Dashboard")
-        try:
-            from PIL import Image
-            if os.path.exists("outputs/visualization.png"):
-                image = Image.open("outputs/visualization.png")
-                st.image(image, use_container_width=True)
-        except:
-            st.info("Visualization will appear here after analysis")
-    
-    # Chat/Support section
-    st.markdown("---")
-    st.markdown("### 💬 Need Help? Ask the Copilot")
-    
-    # Chat input
-    chat_col1, chat_col2 = st.columns([3, 1])
-    with chat_col1:
-        user_question = st.text_input("Ask a question:", placeholder="e.g., How do I implement bcrypt?")
-    with chat_col2:
-        ask_button = st.button("Send", use_container_width=True)
-    
-    if ask_button and user_question and st.session_state.orchestrator:
-        with st.spinner("Thinking..."):
-            response = st.session_state.orchestrator.answer_question(user_question)
-            st.session_state.chat_history.append({
-                "question": user_question,
-                "answer": response,
-                "timestamp": datetime.now().strftime("%H:%M:%S")
-            })
-    
-    # Display chat history
-    for chat in reversed(st.session_state.chat_history[-5:]):  # Show last 5
-        with st.chat_message("user"):
-            st.write(chat['question'])
-        with st.chat_message("assistant", avatar="🛡️"):
-            st.write(chat['answer'])
-    
-    # Quick action buttons
-    if st.session_state.analysis_complete:
-        st.markdown("### 🔧 Quick Actions")
-        qa_cols = st.columns(4)
+        # Download button
+        st.download_button(
+            label="📥 Download Report (JSON)",
+            data=json.dumps(report, indent=2),
+            file_name=f"compliance_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+            mime="application/json"
+        )
         
-        with qa_cols[0]:
-            if st.button("💻 Show me code for encryption"):
-                response = st.session_state.orchestrator.answer_question("Show me code for implementing encryption")
-                st.info(response[:300] + "...")
-        
-        with qa_cols[1]:
-            if st.button("📄 Privacy policy template"):
-                response = st.session_state.orchestrator.answer_question("Give me a privacy policy template")
-                st.info(response[:300] + "...")
-        
-        with qa_cols[2]:
-            if st.button("🔑 Explain consent requirements"):
-                response = st.session_state.orchestrator.answer_question("What are the consent requirements for NDPR?")
-                st.info(response[:300] + "...")
-        
-        with qa_cols[3]:
-            if st.button("📊 Generate report"):
-                report = st.session_state.results.get('report', {})
-                st.download_button(
-                    label="Download JSON Report",
-                    data=json.dumps(report, indent=2),
-                    file_name="compliance_report.json",
-                    mime="application/json"
-                )
-    
-    # Footer
-    st.markdown('<div class="footer">Powered by Azure OpenAI • Real breach data from GDPR & cybersecurity incidents • Focused on Nigerian NDPR context</div>', unsafe_allow_html=True)
-
-
-# Handle form submission
-if 'submitted' in locals() or ('project_form' in locals() and submitted):
-    if description and data_types:
-        user_input = {
-            'description': description,
-            'industry': industry,
-            'data_types': data_types,
-            'target_audience': audience,
-            'user_location': location,
-            'security_measures': security_measures
-        }
-        
-        results = run_analysis(user_input)
-        if results:
-            st.session_state.results = results
-            st.session_state.analysis_complete = True
+        # Reset button
+        if st.button("🔄 Analyze Another Project"):
+            st.session_state.analysis_complete = False
+            st.session_state.results = None
             st.rerun()
-    else:
-        st.error("Please fill in at least the project description and data types")
-
 
 if __name__ == "__main__":
-    # Check if datasets exist
-    if not os.path.exists("data/Data_Breaches.csv") or not os.path.exists("data/all_fines.csv"):
-        st.warning("⚠️ Dataset files not found! Please ensure 'Data_Breaches.csv' and 'all_fines.csv' are in the 'data/' folder.")
-    
     main()
